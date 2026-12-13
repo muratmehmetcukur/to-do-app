@@ -3,7 +3,7 @@ export async function request(method = 'GET', id, body, signal) {
     method,
     signal,
     headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: JSON.stringify(body),
+    body: body == null ? undefined : JSON.stringify(body),
   })
   if (!response.ok) throw new Error('HTTP ' + response.status)
   if (response.status !== 204) return response.json()
