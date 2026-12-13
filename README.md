@@ -1,16 +1,36 @@
-# React + Vite
+# Daily · Görev arayüzü
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 ve Vite ile görev ekle, son tarih belirle, düzenle, tamamla veya sil. Arama, filtreler ve ilerleme yüzdesi tarayıcıda hesaplanır.
 
-Currently, two official plugins are available:
+**Bu arayüz [Daily FastAPI backend’ine](https://github.com/muratmehmetcukur/to-do-api) bağımlıdır.** Backend deposu özeldir. Kurulum için önce hesabına erişim verilmesi gerekir.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Yerelde çalıştırma
 
-## React Compiler
+Git, Node.js 22.12+ veya 24, npm ve çalışan bir Docker Compose ortamı gerekir. İki depoyu aynı üst dizine indir.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```sh
+git clone https://github.com/muratmehmetcukur/to-do-api.git
+cd to-do-api
+docker compose up -d --build
+cd ..
+git clone https://github.com/muratmehmetcukur/to-do-app.git
+cd to-do-app
+npm ci
+npm run dev
+```
 
-## Expanding the Oxlint configuration
+[Arayüzü aç](http://localhost:5173). Port doluysa Vite terminalindeki adresi kullan. [Görev listesini](http://127.0.0.1:8000/api/tasks) açtığında yeni kurulumda boş bir JSON dizisi görmelisin. Bağlantı hatasında backend dizininde `docker compose logs api` çalıştır.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Veri akışı
+
+Vite, `/api` isteklerini `http://127.0.0.1:8000` adresine yönlendirir. Liste açılışta yüklenir. Değişiklikler sunucu onayından sonra görünür. Tarihler UTC olarak gönderilir ve cihazın saat diliminde gösterilir.
+
+Eski sürümün `localStorage` içindeki `todo-tasks` kayıtları korunur. Otomatik aktarım yapılmaz. Yeni görevler backend’in SQLite dosyasında saklanır. Uygulamada oturum ayrımı yoktur.
+
+## Kontrol ve derleme
+
+- `npm run lint` kaynak kodu denetler.
+- `npm run build` üretim dosyalarını `dist/` altında hazırlar.
+- `npm run preview` derlemeyi yerelde sunar.
+
+Üretimde web sunucusunun da `/api` yolunu backend’e iletmesi gerekir. Kimlik doğrulama eklemeden API’yi internete açma.

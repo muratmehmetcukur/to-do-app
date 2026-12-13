@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from 'react'
 import './App.css'
+import { request } from './api'
 
 const filters = [
   { id: 'all', label: 'Tüm görevler', icon: '▦' },
@@ -9,14 +10,10 @@ const filters = [
 ]
 
 function App() {
-  const [tasks, setTasks] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('todo-tasks')) || []
-    } catch {
-      return []
-    }
-  })
-
+  const [tasks, setTasks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const [input, setInput] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [filter, setFilter] = useState('all')
@@ -25,8 +22,30 @@ function App() {
   const [editText, setEditText] = useState('')
 
   useEffect(() => {
-    localStorage.setItem('todo-tasks', JSON.stringify(tasks))
-  }, [tasks])
+    const controller = new AbortController()
+    request('GET', null, null, controller.signal)
+      .then(data => {
+        setTasks(data)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError('Görevler yüklenemedi. API bağlantısını kontrol et.')
+      })
+    return () => controller.abort()
+  }, [])
+
+  async function save(action) {
+    if (saving || loading) return
+    setSaving(true)
+    setError('')
+    try {
+      await action()
+    } catch {
+      setError('İşlem doğrulanamadı. Tekrar denemeden önce listeyi yenile.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const completed = tasks.filter(task => task.completed).length
   const remaining = tasks.length - completed
@@ -36,54 +55,39 @@ function App() {
     e.preventDefault()
     if (!input.trim()) return
 
-    setTasks(prev => [
-      ...prev,
-      {
-  id: Date.now(),
-  text: input.trim(),
-  completed: false,
-  dueDate: dueDate || ''
-}
-    ])
-    setInput('')
-    setDueDate('')
+    save(async () => {
+      const task = await request('POST', null, {
+        text: input.trim(),
+        dueDate: dueDate ? new Date(dueDate).toISOString() : null,
+      })
+      setTasks(prev => [...prev, task])
+      setInput('')
+      setDueDate('')
+    })
   }
 
-  const toggleTask = (id) => {
-    setTasks(prev => prev.map(task =>
-      task.id === id
-        ? { ...task, completed: !task.completed }
-        : task
-    ))
+  const updateTask = (task, changes, onSuccess) => save(async () => {
+    const { id, text, completed, dueDate } = task
+    const updated = await request('PUT', id, { text, completed, dueDate, ...changes })
+    setTasks(prev => prev.map(item => item.id === id ? updated : item))
+    onSuccess?.()
+  })
+
+  const startEditing = task => {
+    setEditingId(task.id)
+    setEditText(task.text)
   }
-  const startEditing = (task) => {
-  setEditingId(task.id)
-  setEditText(task.text)
-}
 
-const cancelEditing = () => {
-  setEditingId(null)
-  setEditText('')
-}
+  const cancelEditing = () => {
+    setEditingId(null)
+    setEditText('')
+  }
 
-const saveEditing = (id) => {
-  const trimmedText = editText.trim()
-
-  if (!trimmedText) return
-
-  setTasks(prev =>
-    prev.map(task =>
-      task.id === id
-        ? { ...task, text: trimmedText }
-        : task
-    )
-  )
-
-  cancelEditing()
-} 
-  const deleteTask = (id) => {
+  const deleteTask = id => save(async () => {
+    await request('DELETE', id)
     setTasks(prev => prev.filter(task => task.id !== id))
-  }
+    if (editingId === id) cancelEditing()
+  })
 
   const visibleTasks = tasks.filter(task => {
     const matchesFilter =
@@ -95,7 +99,13 @@ const saveEditing = (id) => {
       task.text.toLowerCase().includes(search.toLowerCase())
   })
 
-  const today = new Date().toLocaleDateString('tr-TR', {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const today = now.toLocaleDateString('tr-TR', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -231,7 +241,8 @@ const saveEditing = (id) => {
               </label>
             </div>
 
-            <form className="add-task-form" onSubmit={addTask}>
+            {error && <p role="alert">{error} <button onClick={() => window.location.reload()}>Yenile</button></p>}
+            <form inert={loading || saving} className="add-task-form" onSubmit={addTask}>
               <span className="add-task-plus">＋</span>
               <input
                 value={input}
@@ -246,7 +257,7 @@ const saveEditing = (id) => {
   onChange={(e) => setDueDate(e.target.value)}
   aria-label="Görevin son tarihi ve saati"
 />
-              <button type="submit" disabled={!input.trim()}>Görev ekle <span>↗</span></button>
+              <button type="submit" disabled={loading || saving || !input.trim()}>Görev ekle <span>↗</span></button>
             </form>
 
             <div className="task-tabs">
@@ -269,8 +280,8 @@ const saveEditing = (id) => {
               ))}
             </div>
 
-            <div className="task-list">
-              {visibleTasks.length === 0 ? (
+            <div className="task-list" inert={saving}>
+              {loading ? (error ? null : <p>Görevler yükleniyor…</p>) : visibleTasks.length === 0 ? (
                 <div className="empty-state">
                   <div className="empty-illustration">{search ? '⌕' : '✳'}</div>
                   <h3>
@@ -294,7 +305,7 @@ const saveEditing = (id) => {
                     <button
                       className={`task-check ${task.completed ? 'checked' : ''}`}
                       type="button"
-                      onClick={() => toggleTask(task.id)}
+                      onClick={() => updateTask(task, { completed: !task.completed })}
                       aria-label={task.completed ? 'Görevi geri al' : 'Görevi tamamla'}
                     >
                       {task.completed ? '✓' : ''}
@@ -306,7 +317,7 @@ const saveEditing = (id) => {
       className="edit-task-form"
       onSubmit={(e) => {
         e.preventDefault()
-        saveEditing(task.id)
+        if (editText.trim()) updateTask(task, { text: editText.trim() }, cancelEditing)
       }}
     >
       <input
@@ -358,7 +369,7 @@ const saveEditing = (id) => {
       hour: '2-digit',
       minute: '2-digit'
     })}
-    {!task.completed && new Date(task.dueDate) < new Date() && (
+    {!task.completed && new Date(task.dueDate) < now && (
       <strong className="overdue-label">Gecikti</strong>
     )}
   </span>
